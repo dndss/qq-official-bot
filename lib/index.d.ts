@@ -1373,6 +1373,20 @@ export interface ReferenceMessageData {
     raw?: string;
     truncated?: boolean;
 }
+/** 群聊和单聊图文卡片（msg_type=8）。 */
+export interface MessageCard {
+    type: 'tuwen';
+    content: {
+        /** 标题，1–50 字符。 */
+        title: string;
+        /** 描述，1–200 字符。 */
+        description: string;
+        /** HTTPS 跳转链接，最长 1024 字符。 */
+        url: string;
+        /** HTTPS 图片链接，最长 1024 字符。 */
+        pic_url: string;
+    };
+}
 export interface MessageElemMap {
     text: {
         text: string;
@@ -1451,6 +1465,7 @@ export interface MessageElemMap {
         channel_id: string;
     };
     button: Dict;
+    card: MessageCard;
     ark: {
         template_id: number;
         kv: Dict<string, 'key' | 'value'>[];
@@ -1471,6 +1486,7 @@ export type TextElem = MessageElem<"text">;
 export type AtElem = MessageElem<"at">;
 export type FaceElem = MessageElem<"face">;
 export type ArkElem = MessageElem<'ark'>;
+export type CardElem = MessageElem<'card'>;
 export type EmbedElem = MessageElem<'embed'>;
 export type ImageElem = MessageElem<"image">;
 export type VideoElem = MessageElem<"video">;
@@ -1486,7 +1502,7 @@ type RepeatableCombineElem = string | TextElem | FaceElem | LinkElem | AtElem | 
 type SingleWithRepeatEnd<T extends MessageElem> = [T, ...RepeatableCombineElem[]];
 type SingleWithRepeat<T extends MessageElem> = [...RepeatableCombineElem[], T] | SingleWithRepeatEnd<T>;
 type WithReply<T extends MessageElem> = T | [T] | SingleWithRepeat<T> | [ReplyElem, ...SingleWithRepeat<T>] | [ReplyElem, ...RepeatableCombineElem[]];
-export type Sendable = RepeatableCombineElem | (RepeatableCombineElem)[] | WithReply<ImageElem | KeyboardElem | MDElem | ArkElem | EmbedElem | VideoElem | AudioElem | FileElem>;
+export type Sendable = RepeatableCombineElem | (RepeatableCombineElem)[] | WithReply<ImageElem | KeyboardElem | MDElem | ArkElem | CardElem | EmbedElem | VideoElem | AudioElem | FileElem>;
 /** Markdown 图片素材管理，与普通富媒体消息上传相互独立。 */
 export class MaterialService {
     private readonly request;
@@ -1522,7 +1538,7 @@ export class UserService {
  * 消息段工厂函数集合
  * 提供便捷的消息段创建方法
  */
-import type { MessageElem, MessageElemMap, TextElem, AtElem, FaceElem, ImageElem, VideoElem, AudioElem, FileElem, MDElem, ArkElem, EmbedElem, ButtonElem, LinkElem, ReplyElem, KeyboardElem, Quotable } from "elements";
+import type { MessageElem, MessageElemMap, TextElem, AtElem, FaceElem, ImageElem, VideoElem, AudioElem, FileElem, MDElem, ArkElem, CardElem, MessageCard, EmbedElem, ButtonElem, LinkElem, ReplyElem, KeyboardElem, Quotable } from "elements";
 import type { Dict } from "types";
 /**
  * 消息段工厂函数
@@ -1589,6 +1605,8 @@ export const segment: {
         key: string;
         values: string;
     }[]): MDElem;
+    /** 创建群聊和单聊图文卡片，链接必须为 HTTPS。 */
+    card(content: MessageCard["content"]): CardElem;
     /**
      * 创建ARK消息段
      * @param templateId 模板ID
@@ -1655,6 +1673,7 @@ export interface MessagePayload {
     keyboard?: any;
     bot_appid?: string;
     ark?: any;
+    card?: MessageCard;
     embed?: any;
 }
 export interface FilePayload {
@@ -1680,6 +1699,7 @@ export class MessageBuilder {
     private isGuild?;
     private source?;
     private quote;
+    private isGroup;
     private messagePayload;
     private filePayload;
     private buttons;
@@ -1690,7 +1710,7 @@ export class MessageBuilder {
         id?: string;
         event_id?: string;
         msg_idx?: string;
-    }, quote?: boolean);
+    }, quote?: boolean, isGroup?: boolean);
     /**
      * 构建消息
      */
@@ -1747,6 +1767,8 @@ export class MessageBuilder {
      * 处理ARK元素
      */
     private handleArk;
+    /** 图文卡片使用群聊和单聊的 card 字段。 */
+    private handleCard;
     /**
      * 处理按钮组
      */

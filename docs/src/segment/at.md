@@ -26,7 +26,7 @@ interface AtElement {
 
 | 用户 ID | 说明 | 转换后格式 |
 |---------|------|----------|
-| `all` | @全体成员（需要权限） | `<@everyone>` |
+| `all` | @全体成员 | 群聊使用 `<qqbot-at-everyone />`，频道使用 `<@everyone>` |
 | 具体用户ID | @特定用户 | `<@用户ID>` |
 
 ## 底层实现
@@ -42,11 +42,11 @@ segment.at('123456789')
   "content": "<@123456789>hello world"
 }
 
-// @全体成员的转换
+// 群聊 @全体成员的转换
 segment.at('all')
 // 转换为
 {
-  "content": "<@everyone>hello world"
+  "content": "<qqbot-at-everyone />hello world"
 }
 ```
 
@@ -69,13 +69,28 @@ await bot.client.sendMessage(channelId, [
 
 ### @全体成员
 
+QQ 群聊的文本和 Markdown 消息都支持 `<qqbot-at-everyone />`。机器人须为群管理员，每群每天限发送一次。权限和配额由 QQ 平台校验。 [QQ 官方变更记录](https://bot.q.qq.com/wiki/develop/api-v2/changelog.html#_20261026)
+
+```typescript
+await bot.sendGroupMessage(groupId, [segment.at('all'), ' 请查看公告'])
+
+// 文本也支持直接使用官方标签。
+await bot.sendGroupMessage(groupId, '<qqbot-at-everyone /> 请查看公告')
+
+// Markdown 在正文中使用官方标签。
+await bot.sendGroupMessage(groupId, segment.markdown('<qqbot-at-everyone />\n请查看公告'))
+```
+
+以上三个示例任选一种发送方式。
+
+频道可通过 `sendGuildMessage()` 发送 `segment.at('all')`。
+
 ```typescript
 import { Bot, segment } from 'qq-official-bot'
 
 const bot = new Bot(config)
 
-// @全体成员（需要管理员权限）
-await bot.client.sendMessage(channelId, [
+await bot.sendGuildMessage(channelId, [
   segment.at('all'),
   segment.text(' 重要通知：明天休息！')
 ])

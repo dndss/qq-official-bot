@@ -15,6 +15,8 @@ import type {
     FileElem,
     MDElem,
     ArkElem,
+    CardElem,
+    MessageCard,
     EmbedElem,
     ButtonElem,
     LinkElem,
@@ -170,6 +172,14 @@ export const segment = {
                     params: null as never
                 }
             }
+        }
+    },
+
+    /** 创建群聊和单聊图文卡片，链接必须为 HTTPS。 */
+    card(content: MessageCard['content']): CardElem {
+        return {
+            type: 'card',
+            data: { type: 'tuwen', content }
         }
     },
 

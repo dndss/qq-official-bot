@@ -44,6 +44,8 @@ console.log(state.member_role) // member、admin 或 owner
 
 向指定群聊发送消息。
 
+使用 [`segment.card()`](../segment/card.md) 可以发送图文卡片（`msg_type=8`）。
+
 **方法名**: `bot.messageService.sendGroupMessage(groupId, message, source?, options?)` / `bot.sendGroupMessage(groupId, message, source?, options?)`
 
 **参数**:

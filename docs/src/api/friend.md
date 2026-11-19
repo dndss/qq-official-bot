@@ -35,6 +35,8 @@ SDK 不会在收到消息时自动调用此接口。
 
 向指定用户发送私聊消息。
 
+使用 [`segment.card()`](../segment/card.md) 可以发送图文卡片（`msg_type=8`）。
+
 **方法名**: `bot.messageService.sendPrivateMessage(userId, message, source?, options?)` / `bot.sendPrivateMessage(userId, message, source?, options?)`
 
 **参数**:

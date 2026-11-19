@@ -2,11 +2,13 @@
  * 消息构建器 - 专门负责构建消息内容
  */
 
-import { Sendable, MessageElem, ImageElem, VideoElem, AudioElem, FileElem, ReplyElem, AtElem, LinkElem, TextElem, FaceElem, MDElem, KeyboardElem, ButtonElem, EmbedElem, ArkElem } from "@/elements";
+import { Sendable, MessageElem, ImageElem, VideoElem, AudioElem, FileElem, ReplyElem, AtElem, LinkElem, TextElem, FaceElem, MDElem, KeyboardElem, ButtonElem, EmbedElem, ArkElem, CardElem, MessageCard } from "@/elements";
 import { md5 } from "@/utils";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+
+const GROUP_EVERYONE_TAG = '<qqbot-at-everyone />';
 
 export interface MessagePayload {
   msg_seq?: number;
@@ -26,6 +28,7 @@ export interface MessagePayload {
   keyboard?: any;
   bot_appid?: string;
   ark?: any;
+  card?: MessageCard;
   embed?: any;
 }
 
@@ -61,7 +64,8 @@ export class MessageBuilder {
     private appid: string,
     private isGuild?: boolean,
     private source?: { id?: string; event_id?: string; msg_idx?: string },
-    private quote = false
+    private quote = false,
+    private isGroup = false
   ) {
     this.messagePayload = {
       content: ''
@@ -165,6 +169,9 @@ export class MessageBuilder {
       case 'ark':
         this.handleArk(elem as any);
         break;
+      case 'card':
+        this.handleCard(elem as CardElem);
+        break;
       default:
         console.warn(`未知的消息元素类型: ${elem.type}`);
         break;
@@ -196,7 +203,9 @@ export class MessageBuilder {
    */
   private handleAt(elem: AtElem): void {
     const userId = elem.data.user_id === 'all' ? 'everyone' : elem.data.user_id;
-    this.messagePayload.content += `<@${userId}>`;
+    this.messagePayload.content += this.isGroup && elem.data.user_id === 'all'
+      ? GROUP_EVERYONE_TAG
+      : `<@${userId}>`;
     this.brief += `<at,user=${userId}>`;
   }
 
@@ -336,6 +345,14 @@ export class MessageBuilder {
     this.brief += `<ark>`;
   }
 
+  /** 图文卡片使用群聊和单聊的 card 字段。 */
+  private handleCard(elem: CardElem): void {
+    if (this.isGuild) throw new Error('图文卡片仅支持群聊和单聊');
+    this.messagePayload.msg_type = 8;
+    this.messagePayload.card = elem.data;
+    this.brief += `<card,type=${elem.data.type}>`;
+  }
+
   /**
    * 处理按钮组
    */
@@ -421,6 +438,11 @@ export class MessageBuilder {
 
       const match = template.slice(tagStart, tagEnd + 1);
       cursor = tagEnd + 1;
+
+      if (this.isGroup && /^<qqbot-at-everyone\s*\/>$/.test(match)) {
+        result.push({ type: 'at', data: { user_id: 'all' } });
+        continue;
+      }
 
       const [type, ...attrArr] = match.slice(1, -1).split(',');
       const attrs = Object.fromEntries(attrArr.map((attr: string) => {

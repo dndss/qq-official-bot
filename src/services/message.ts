@@ -202,7 +202,13 @@ export class MessageService {
     private async sendMessage(endpointPath: string, message: Sendable, source?: Quotable, options: SendOptions = {}): Promise<SendResult> {
         options.signal?.throwIfAborted();
         // 构建消息
-        const messageBuilder = new MessageBuilder(this.appid, !endpointPath.startsWith('/v2'), source, options.quote);
+        const messageBuilder = new MessageBuilder(
+            this.appid,
+            !endpointPath.startsWith('/v2'),
+            source,
+            options.quote,
+            endpointPath.startsWith('/v2/groups/')
+        );
         const buildResult = await messageBuilder.build(message);
         options.signal?.throwIfAborted();
 
