@@ -34,8 +34,11 @@ export interface SendResult {
 }
 
 const REPLY_SEQUENCE_TTL = 5 * 60 * 1000;
+const GROUP_REPLY_SEQUENCE_TTL = 60 * 60 * 1000;
 const REPLY_SEQUENCE_DUPLICATED = 40054005;
 const MAX_REPLY_SEQUENCE = 5;
+// QQ allows up to 50 replies in eligible groups; the server enforces the actual quota.
+const MAX_GROUP_REPLY_SEQUENCE = 50;
 
 interface ReplySequenceEntry {
     sequence: number;
@@ -49,9 +52,9 @@ export class MessageService {
     constructor(private request: AxiosInstance, private appid: string) {
     }
 
-    private nextReplySequence(messageId: string): number {
+    private nextReplySequence(replyKey: string, ttl: number): number {
         const now = Date.now();
-        const current = this.replySequences.get(messageId);
+        const current = this.replySequences.get(replyKey);
         if (current && current.expiresAt > now) {
             current.sequence += 1;
             return current.sequence;
@@ -59,21 +62,21 @@ export class MessageService {
 
         const entry = {
             sequence: 1,
-            expiresAt: now + REPLY_SEQUENCE_TTL,
+            expiresAt: now + ttl,
         };
-        this.replySequences.set(messageId, entry);
+        this.replySequences.set(replyKey, entry);
         const timer = setTimeout(() => {
-            if (this.replySequences.get(messageId) === entry)
-                this.replySequences.delete(messageId);
-        }, REPLY_SEQUENCE_TTL);
+            if (this.replySequences.get(replyKey) === entry)
+                this.replySequences.delete(replyKey);
+        }, ttl);
         timer.unref?.();
         return entry.sequence;
     }
 
-    private releaseReplySequence(messageId: string, sequence: number): void {
-        const current = this.replySequences.get(messageId);
+    private releaseReplySequence(replyKey: string, sequence: number): void {
+        const current = this.replySequences.get(replyKey);
         if (!current || current.sequence !== sequence) return;
-        if (sequence === 1) this.replySequences.delete(messageId);
+        if (sequence === 1) this.replySequences.delete(replyKey);
         else current.sequence -= 1;
     }
 
@@ -202,15 +205,19 @@ export class MessageService {
     private async sendMessage(endpointPath: string, message: Sendable, source?: Quotable, options: SendOptions = {}): Promise<SendResult> {
         options.signal?.throwIfAborted();
         // 构建消息
+        const isGroup = endpointPath.startsWith('/v2/groups/');
         const messageBuilder = new MessageBuilder(this.appid, !endpointPath.startsWith('/v2'), source, options.quote);
         const buildResult = await messageBuilder.build(message);
         options.signal?.throwIfAborted();
 
-        const replyMessageId = buildResult.messagePayload.msg_id;
+        const { msg_id: replyMessageId } = buildResult.messagePayload;
+        const replyKey = replyMessageId ? JSON.stringify([endpointPath, replyMessageId]) : undefined;
+        const replyTTL = isGroup ? GROUP_REPLY_SEQUENCE_TTL : REPLY_SEQUENCE_TTL;
+        const maxReplySequence = isGroup ? MAX_GROUP_REPLY_SEQUENCE : MAX_REPLY_SEQUENCE;
         let replySequence: number | undefined;
         let releaseSequenceOnFailure = true;
-        if (replyMessageId) {
-            replySequence = this.nextReplySequence(replyMessageId);
+        if (replyKey) {
+            replySequence = this.nextReplySequence(replyKey, replyTTL);
             buildResult.messagePayload.msg_seq = replySequence;
         }
 
@@ -226,24 +233,24 @@ export class MessageService {
                 try {
                     return await this.sendRegularMessage(endpointPath, buildResult, options);
                 } catch (error) {
-                    if (!replyMessageId || replySequence === undefined ||
+                    if (!replyKey || replySequence === undefined ||
                         this.getOpenApiErrorCode(error) !== REPLY_SEQUENCE_DUPLICATED)
                         throw error;
 
                     // 已确认被腾讯占用的序号不能回退；并发已分配的序号也不重复使用。
                     releaseSequenceOnFailure = false;
-                    const allocatedSequence = this.replySequences.get(replyMessageId)?.sequence ?? replySequence;
-                    if (Math.max(replySequence, allocatedSequence) >= MAX_REPLY_SEQUENCE)
+                    const allocatedSequence = this.replySequences.get(replyKey)?.sequence ?? replySequence;
+                    if (Math.max(replySequence, allocatedSequence) >= maxReplySequence)
                         throw error;
                     options.signal?.throwIfAborted();
-                    replySequence = this.nextReplySequence(replyMessageId);
+                    replySequence = this.nextReplySequence(replyKey, replyTTL);
                     buildResult.messagePayload.msg_seq = replySequence;
                     releaseSequenceOnFailure = true;
                 }
             }
         } catch (error) {
-            if (releaseSequenceOnFailure && replyMessageId && replySequence !== undefined)
-                this.releaseReplySequence(replyMessageId, replySequence);
+            if (releaseSequenceOnFailure && replyKey && replySequence !== undefined)
+                this.releaseReplySequence(replyKey, replySequence);
             throw error;
         }
 
