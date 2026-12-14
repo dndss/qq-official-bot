@@ -10,7 +10,7 @@ function validateId(value: string, name: string): void {
     }
 }
 
-function validatePagination({ cursor, limit }: Group.AnnouncementListOptions): void {
+function validatePagination({ cursor, limit }: Group.AnnouncementListOptions | Group.JoinRequestListOptions): void {
     if (cursor !== undefined && typeof cursor !== 'string') {
         throw new TypeError('cursor 必须是字符串')
     }
@@ -81,6 +81,48 @@ export class GroupService {
         return data
     }
 
+    /** 拉取一页入群申请，机器人需为群管理员 */
+    async getJoinRequests(
+        groupOpenid: string,
+        options: Group.JoinRequestListOptions = {}
+    ): Promise<Group.JoinRequestList> {
+        validateId(groupOpenid, 'groupOpenid')
+        validatePagination(options)
+        const { data } = await this.request.get<Group.JoinRequestList>(
+            `/v2/groups/${groupOpenid}/join_request_list`,
+            { params: options }
+        )
+        return data
+    }
+
+    /** 通过或拒绝入群申请，机器人需为群管理员 */
+    async approveJoinRequest(
+        groupOpenid: string,
+        memberOpenid: string,
+        options: Group.ApproveJoinRequestOptions
+    ): Promise<void> {
+        validateId(groupOpenid, 'groupOpenid')
+        validateId(memberOpenid, 'memberOpenid')
+        if (options?.op !== 'approve' && options?.op !== 'decline') {
+            throw new TypeError('op 必须是 approve 或 decline')
+        }
+        const { op, join_request_id, reject_reason, add_to_member_blacklist } = options
+        if (join_request_id !== undefined) validateId(join_request_id, 'join_request_id')
+        if (op === 'approve' && (reject_reason !== undefined || add_to_member_blacklist !== undefined)) {
+            throw new TypeError('仅拒绝入群申请时可传 reject_reason 或 add_to_member_blacklist')
+        }
+        if (reject_reason !== undefined && typeof reject_reason !== 'string') {
+            throw new TypeError('reject_reason 必须是字符串')
+        }
+        if (add_to_member_blacklist !== undefined && typeof add_to_member_blacklist !== 'boolean') {
+            throw new TypeError('add_to_member_blacklist 必须是布尔值')
+        }
+        await this.request.post(
+            `/v2/groups/${groupOpenid}/approval_join_request/${memberOpenid}`,
+            options
+        )
+    }
+
     /**
      * 查询群禁言状态
      */
@@ -92,7 +134,7 @@ export class GroupService {
     }
 
     /**
-     * 设置群成员禁言，单次最多操作 10 个成员
+     * 设置群成员禁言，单次最多操作 20 个成员，禁言时长最多 30 天
      */
     async setMemberMuteState(
         groupOpenid: string,

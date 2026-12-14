@@ -21,6 +21,7 @@ console.log(info.group_name, info.group_member_num)
 
 返回值保留 QQ OpenAPI 的原始字段：`group_openid`、`group_name`、
 `group_finger_memo`、`group_class_text`、`group_tags` 和 `group_member_num`。
+绑定第三方应用后，响应还可能包含跨应用群标识 `union_group_openid`。调用群管理接口时仍使用 `group_openid`。
 
 ### 获取机器人群内状态
 
@@ -168,6 +169,61 @@ const success = await bot.recallGroupMessage(group_id, message_id)
 
 ## 👥 群成员管理
 
+### 查询入群申请
+
+机器人须为该群管理员。调用 `bot.groupService.getJoinRequests(groupOpenid, options?)`
+或 `bot.getGroupJoinRequests(groupOpenid, options?)` 获取一页申请，返回 `Promise<Group.JoinRequestList>`。
+
+`Group.JoinRequestListOptions` 支持两个可选字段。
+
+| 参数 | 类型 | 说明 |
+| --- | --- | --- |
+| `cursor` | `string` | 首次查询可省略。翻页时传入上一页的 `next_cursor` |
+| `limit` | `number` | 每页 1 至 50 条，须为整数，默认 20 条 |
+
+```typescript
+const page = await bot.getGroupJoinRequests(group_openid, { limit: 20 })
+console.log('本页申请数', page.list.length)
+
+// 需要下一页时再请求，空游标表示已到末页
+if (page.next_cursor) {
+    const next = await bot.getGroupJoinRequests(group_openid, { cursor: page.next_cursor })
+    console.log('下一页申请数', next.list.length)
+}
+```
+
+`list` 中的每条 `Group.JoinRequest` 对应一份申请。人工审核时可查看申请时间 `apply_at`、
+来源 `apply_source`、风险提示 `risk_tips` 和验证信息 `verify_info`。
+列表保留原始响应字段，请勿将整页申请或验证内容写入日志。
+SDK 不自动翻页，平台限制为每分钟 30 次请求。
+
+[官方入群申请列表](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_join_request_list.get.html)
+
+### 审批入群申请
+
+机器人须为该群管理员。调用 `bot.groupService.approveJoinRequest(groupOpenid, memberOpenid, options)`
+或 `bot.approveGroupJoinRequest(groupOpenid, memberOpenid, options)` 处理一份申请。
+方法返回 `Promise<void>`，成功后没有响应数据，失败时抛出错误。平台限制为每分钟 60 次请求。
+
+在 `Group.ApproveJoinRequestOptions` 中指定 `op` 为 `approve`（通过）或 `decline`（拒绝）。
+虽然 `join_request_id` 为可选参数，审批时应回传所选申请的原始 ID，以区分同一用户的多次申请。
+仅拒绝时可以填写 `reject_reason` 或设置 `add_to_member_blacklist`（默认为 `false`）。
+
+```typescript
+import type { Group } from 'qq-official-bot'
+
+// 管理员选定申请并作出决定后，由业务端调用
+async function submitReview(groupOpenid: string, request: Group.JoinRequest, decision: 'approve' | 'decline') {
+    const { member_openid, join_request_id } = request
+    const options: Group.ApproveJoinRequestOptions = decision === 'approve'
+        ? { op: 'approve', join_request_id }
+        : { op: 'decline', join_request_id, reject_reason: '请补充验证信息' }
+    await bot.approveGroupJoinRequest(groupOpenid, member_openid, options)
+}
+```
+
+[官方入群申请审批](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_approval_join_request_member_openid.post.html)
+
 ### 批量移除群成员
 
 **方法名**: `bot.groupService.batchRemoveMembers(groupOpenid, memberOpenids)` / `bot.batchRemoveGroupMembers(groupOpenid, memberOpenids)`
@@ -200,8 +256,8 @@ console.log(setting.global_rule.mode, setting.members)
 
 ### 设置群成员禁言
 
-机器人需要拥有群管理员身份，单次最多操作 10 个成员。`mute_expire_at`
-使用 RFC3339 格式；解除禁言时可传空字符串。
+机器人需要拥有群管理员身份，单次最多操作 20 个成员，最长禁言 30 天。
+新增和更新禁言仅适用于普通成员。`mute_expire_at` 使用 RFC3339 格式，解除禁言时可传空字符串。
 
 **方法名**: `bot.groupService.setMemberMuteState(groupOpenid, members)` / `bot.setGroupMemberMuteState(groupOpenid, members)`
 
@@ -223,24 +279,9 @@ await bot.setGroupMemberMuteState(group_openid, [{
 
 ### 获取群成员列表
 
-获取指定群的成员列表。
-
-**方法名**: `bot.getGroupMemberList(groupId)`
-
-**参数**:
-| 参数名 | 类型 | 必填 | 描述 |
-|-------|------|------|------|
-| `groupId` | `string` | ✅ | 群 ID |
-
-```typescript
-// 注意：此方法在当前实现中可能不支持，请查看具体错误信息
-try {
-    const members = await bot.getGroupMemberList(group_id)
-    console.log('群成员列表:', members)
-} catch (error) {
-    console.log('获取群成员列表失败:', error.message)
-}
-```
+[获取群成员列表](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_members.get.html)
+仍处于内邀阶段。`bot.getGroupMemberList(groupId)` 是未实现的占位方法，调用会抛出
+`UnsupportedMethodError`。查询和审批入群申请均不依赖该接口。
 
 ## 🎯 群消息类型
 
@@ -347,13 +388,32 @@ bot.on('message.group', async (event) => {
 })
 ```
 
+### 监听入群申请
+
+机器人为群管理员且订阅 `GROUP_MEMBER_EVENT` 时，可通过 `notice.group.join_request`
+接收 [GROUP_JOIN_REQUEST](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_join_request.html)。
+事件本身不会触发审批。
+
+```typescript
+bot.on('notice.group.join_request', (event) => {
+    console.log('收到入群申请', event.apply_at, event.apply_source)
+})
+```
+
+`event.group_id`、`event.user_id` 分别对应 `group_openid`、`member_openid`。
+`event.is_bot` 表示申请人是否为机器人，`event.bot` 仍是当前 SDK 机器人实例。
+审批时请回传 `event.join_request_id`，不要传网关的 `event.event_id`。
+`event.join_request_id` 和 `event.verify_info` 需直接读取。这两个属性不可枚举，
+对象展开和默认 JSON 序列化不会复制它们。查询列表返回的申请对象没有此限制。
+
 ### 监听群成员变更事件
 
-当群内有成员加入或退出时，会触发 `notice.group.member` 事件（对应官方 `GROUP_MEMBER_ADD` / `GROUP_MEMBER_REMOVE`）。需在 `intents` 中订阅 `GROUP_MEMBER`（`1 << 24`）。
+当群内有成员加入或退出时，会触发 `notice.group.member` 事件（对应官方 `GROUP_MEMBER_ADD` / `GROUP_MEMBER_REMOVE`）。
+`GROUP_MEMBER_EVENT` 与旧名称 `GROUP_MEMBER` 使用同一个订阅位（`1 << 24`），任选其一即可。
 
 ```typescript
 const bot = new Bot({
-    intents: ['GROUP_AND_C2C_EVENT', 'GROUP_MEMBER'],
+    intents: ['GROUP_AND_C2C_EVENT', 'GROUP_MEMBER_EVENT'],
     // ...
 })
 ```
@@ -376,6 +436,10 @@ bot.on('notice.group.member.decrease', (event) => {
 ```
 
 > 注意：`notice.group.increase` / `notice.group.decrease` 表示**机器人被加入/移出群聊**（`GROUP_ADD_ROBOT` / `GROUP_DEL_ROBOT`），与群成员进退事件不同。
+
+机器人和成员进退群、群主动消息接收开关变更通知的 `time` 使用 Unix 秒。
+绑定第三方应用后，进退群通知还可能包含 `union_group_openid`。
+成员退出通知中的 `user_openid` 可能为空，群内成员标识请使用 `user_id`。
 
 ### 群消息过滤
 
@@ -422,27 +486,9 @@ interface GroupMessageEvent extends Message {
     // 方法
     reply(message: Sendable, quote?: boolean): Promise<any>
 }
-
-// 群成员信息接口
-interface GroupMember {
-    user_id: string
-    user_name: string
-    nickname?: string
-    role: 'owner' | 'admin' | 'member'
-    join_time?: number
-    last_sent_time?: number
-}
-
-// 服务方法返回类型
-interface ApiResponse<T> {
-    success: boolean
-    data?: T
-    error?: {
-        code: number
-        message: string
-    }
-}
 ```
+
+群管理返回类型见[群组信息](../interface/index.md#群组信息)。
 
 ## ⚠️ 注意事项
 
@@ -458,4 +504,4 @@ interface ApiResponse<T> {
 
 - [QQ 机器人群聊 API 文档](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/group/)
 - [消息格式参考](../interface/index.md#消息类型)
-- [权限配置指南](../config.md#intent-配置)
+- [权限配置指南](../config.md#可用的-intent-列表)

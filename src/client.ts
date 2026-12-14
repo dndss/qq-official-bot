@@ -106,7 +106,9 @@ export class Client<T extends ReceiverMode, M extends ApplicationPlatform = Appl
 
 
     dispatchEvent(event: string, wsRes: DataPacket): void {
-        this.logger.debug(event, wsRes);
+        // 入群申请包含申请凭据和验证问答，避免记录原始事件包。
+        if (event === 'GROUP_JOIN_REQUEST') this.logger.debug(event);
+        else this.logger.debug(event, wsRes);
 
         const { d: payload, id: event_id = '' } = wsRes;
         if (!payload || !event) return;

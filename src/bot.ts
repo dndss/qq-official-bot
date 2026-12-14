@@ -522,6 +522,20 @@ export class Bot<T extends ReceiverMode = ReceiverMode, M extends ApplicationPla
         return this.groupService.getAnnouncements(group_id, options)
     }
 
+    /** 拉取一页入群申请，机器人需为群管理员 */
+    async getGroupJoinRequests(group_id: string, options: Group.JoinRequestListOptions = {}) {
+        return this.groupService.getJoinRequests(group_id, options)
+    }
+
+    /** 审批入群申请，建议回传列表或事件中的 join_request_id */
+    async approveGroupJoinRequest(
+        group_id: string,
+        member_openid: string,
+        options: Group.ApproveJoinRequestOptions
+    ) {
+        return this.groupService.approveJoinRequest(group_id, member_openid, options)
+    }
+
     /**
      * 查询群禁言状态
      * @param group_id 群 OpenID
@@ -533,7 +547,7 @@ export class Bot<T extends ReceiverMode = ReceiverMode, M extends ApplicationPla
     /**
      * 设置群成员禁言
      * @param group_id 群 OpenID
-     * @param members 群成员禁言操作列表，单次最多 10 个
+     * @param members 群成员禁言操作列表，单次最多 20 个，禁言时长最多 30 天
      */
     async setGroupMemberMuteState(group_id: string, members: Group.SetMemberMuteState[]) {
         return this.groupService.setMemberMuteState(group_id, members)

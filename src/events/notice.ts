@@ -1,4 +1,5 @@
 import {AuditType, Bot, Dict, Emoji, ReactionTargetType} from "@/index";
+import {Group} from "@/entries";
 import {EventParser} from "@/events/index";
 
 export class NoticeEvent {
@@ -173,7 +174,7 @@ export class GroupReceiveNoticeEvent extends NoticeEvent {
         this.sub_type = sub_type
         this.group_id = payload.group_openid
         this.operator_id = payload.op_member_openid
-        this.time = Math.floor(payload.timestamp / 1000)
+        this.time = parseNoticeTimestamp(payload.timestamp)
         bot.logger.info(`群${this.actionText}主动消息接收：${this.group_id}. 操作人：${this.operator_id}`)
     }
 }
@@ -189,6 +190,7 @@ export namespace GroupReceiveNoticeEvent {
 }
 export class GroupChangeNoticeEvent extends NoticeEvent {
     group_id: string
+    union_group_openid?: string
     operator_id: string
     time: number
     get actionText(){
@@ -199,8 +201,9 @@ export class GroupChangeNoticeEvent extends NoticeEvent {
         this.notice_type = 'group'
         this.sub_type = sub_type
         this.group_id = payload.group_openid
+        this.union_group_openid = payload.union_group_openid
         this.operator_id = payload.op_member_openid
-        this.time = Math.floor(payload.timestamp / 1000)
+        this.time = parseNoticeTimestamp(payload.timestamp)
         bot.logger.info(`群${this.actionText}：${this.group_id}. 操作人：${this.operator_id}`)
     }
 }
@@ -218,7 +221,10 @@ export namespace GroupChangeNoticeEvent {
 
 export class GroupMemberChangeNoticeEvent extends NoticeEvent {
     group_id: string
+    union_group_openid?: string
     user_id: string
+    /** 退出成员的用户 OpenID，可能为空，与群内成员 OpenID 分开保留。 */
+    user_openid?: string
     operator_id?: string
     time: number
     notice_type: 'group' = 'group'
@@ -232,7 +238,9 @@ export class GroupMemberChangeNoticeEvent extends NoticeEvent {
         super(bot, payload);
         this.sub_type = sub_type
         this.group_id = payload.group_openid ?? payload.group_id
+        this.union_group_openid = payload.union_group_openid
         this.user_id = payload.member_openid ?? payload.user_openid ?? payload.user_id
+        this.user_openid = payload.user_openid
         this.operator_id = payload.op_member_openid ?? payload.operator_id
         this.time = parseNoticeTimestamp(payload.timestamp)
         bot.logger.info(`群[${this.group_id}]成员(${this.user_id})${this.actionText}`)
@@ -247,6 +255,57 @@ export namespace GroupMemberChangeNoticeEvent {
             case "notice.group.member.decrease":
                 return new GroupMemberChangeNoticeEvent(this, 'member.decrease', payload)
         }
+    }
+}
+
+/** 用户申请入群，只有群管理员机器人可收到此通知。 */
+export class GroupJoinRequestNoticeEvent extends NoticeEvent {
+    notice_type: 'group' = 'group'
+    sub_type: 'join_request' = 'join_request'
+    group_openid: string
+    group_id: string
+    member_openid: string
+    user_id: string
+    /** 审批时回传的申请 ID，与网关 event_id 不同。请直接读取此不可枚举字段。 */
+    readonly join_request_id: string
+    risk_tips?: string
+    union_openid?: string
+    username: string
+    apply_at: string
+    apply_source: Group.JoinRequest['apply_source']
+    invited_by?: string
+    /** 申请人是否为机器人。bot 属性保留给 SDK 实例。 */
+    is_bot?: boolean
+    /** 验证消息或入群问答。请直接读取此不可枚举字段。 */
+    readonly verify_info?: Group.JoinRequest['verify_info']
+    auto_approved?: { strategy_id: string }
+
+    constructor(bot: Bot, payload: Dict) {
+        super(bot, payload)
+        this.group_openid = payload.group_openid
+        this.group_id = this.group_openid
+        this.member_openid = payload.member_openid
+        this.user_id = this.member_openid
+        this.risk_tips = payload.risk_tips
+        this.union_openid = payload.union_openid
+        this.username = payload.username
+        this.apply_at = payload.apply_at
+        this.apply_source = payload.apply_source
+        this.invited_by = payload.invited_by
+        this.is_bot = payload.bot
+        this.auto_approved = payload.auto_approved
+        // 通用通知日志不应展开客户端、申请 ID 或验证内容。
+        Object.defineProperties(this, {
+            bot: { enumerable: false },
+            join_request_id: { value: payload.join_request_id, enumerable: false },
+            verify_info: { value: payload.verify_info, enumerable: false }
+        })
+    }
+}
+
+export namespace GroupJoinRequestNoticeEvent {
+    export const parse: EventParser = function (this: Bot, _event, payload) {
+        return new GroupJoinRequestNoticeEvent(this, payload)
     }
 }
 

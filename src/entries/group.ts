@@ -7,6 +7,8 @@ export namespace Group {
     /** QQ OpenAPI 群基本信息响应 */
     export interface ApiInfo {
         group_openid: string
+        /** 绑定第三方应用时可用的跨应用群标识 */
+        union_group_openid?: string
         group_name: string
         group_finger_memo: string
         group_class_text: string
@@ -53,6 +55,43 @@ export namespace Group {
         /** 空字符串表示末页 */
         next_cursor: string
     }
+
+    /** 入群申请列表和申请事件共用的原始字段 */
+    export interface JoinRequest {
+        join_request_id: string
+        risk_tips?: string
+        union_openid?: string
+        member_openid: string
+        username: string
+        /** 申请时间（RFC3339 格式） */
+        apply_at: string
+        apply_source: 'self_apply' | 'invited'
+        invited_by?: string
+        bot?: boolean
+        verify_info?: {
+            method: 'verify_message' | 'admin_review_qa'
+            verify_message?: string
+            review_qa_list?: { question: string; answer: string }[]
+        }
+    }
+
+    export interface JoinRequestListOptions {
+        /** 首次请求可省略，后续传入上一页的 next_cursor */
+        cursor?: string
+        /** 单页数量，平台默认 20，最大 50 */
+        limit?: number
+    }
+
+    export interface JoinRequestList {
+        list: JoinRequest[]
+        /** 空字符串表示末页 */
+        next_cursor: string
+    }
+
+    /** 审批时建议回传列表或事件中的 join_request_id */
+    export type ApproveJoinRequestOptions =
+        | { op: 'approve'; join_request_id?: string; reject_reason?: never; add_to_member_blacklist?: never }
+        | { op: 'decline'; join_request_id?: string; reject_reason?: string; add_to_member_blacklist?: boolean }
 
     /** 批量移除群成员响应 */
     export interface BatchRemoveMembersResult {

@@ -6,6 +6,7 @@ export * from './receivers'
 // Type definitions and elements
 export * from './elements'
 export * from './types'
+export { GroupService } from './services/group'
 export { MaterialService } from './services/material'
 export { UserService } from './services/user'
 export * from './constants'

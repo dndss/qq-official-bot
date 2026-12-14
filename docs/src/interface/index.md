@@ -53,7 +53,8 @@ type Intent =
     | 'GUILD_MESSAGE_REACTIONS'
     // 频道私信事件
     | 'DIRECT_MESSAGE'
-    // 群成员变更事件
+    // 群成员变更和入群申请，两种名称使用相同订阅位
+    | 'GROUP_MEMBER_EVENT'
     | 'GROUP_MEMBER'
     // 私聊与群聊消息事件
     | 'GROUP_AND_C2C_EVENT'
@@ -166,6 +167,26 @@ class NoticeEvent {
     operator_id?: string
     
     constructor(public bot: Bot, payload: Dict)
+}
+
+// 群成员入群申请（notice.group.join_request）
+class GroupJoinRequestNoticeEvent extends NoticeEvent {
+    notice_type: 'group'
+    sub_type: 'join_request'
+    group_openid: string
+    group_id: string        // group_openid 的别名
+    member_openid: string
+    user_id: string         // member_openid 的别名
+    readonly join_request_id: string
+    username: string
+    apply_at: string        // RFC3339
+    apply_source: Group.JoinRequest['apply_source']
+    invited_by?: string
+    risk_tips?: string
+    union_openid?: string
+    is_bot?: boolean        // 申请人是否为机器人，event.bot 保留 SDK 实例
+    readonly verify_info?: Group.JoinRequest['verify_info']
+    auto_approved?: { strategy_id: string }
 }
 
 // 频道变更通知
@@ -361,11 +382,25 @@ namespace GuildMember {
 
 ### 群组信息
 
+[入群申请查询和审批](../api/group.md#查询入群申请)直接使用以下 `Group` 类型。
+列表项保留平台原始字段。通知事件中的 `join_request_id` 和 `verify_info` 不可枚举，
+请直接读取属性。列表项中的同名字段可枚举，避免将其写入日志。
+
 ```typescript
 namespace Group {
     interface Info {
         id: string
         name: string
+    }
+
+    interface ApiInfo {
+        group_openid: string
+        union_group_openid?: string
+        group_name: string
+        group_finger_memo: string
+        group_class_text: string
+        group_tags: string[]
+        group_member_num: number
     }
 
     // 查询群公告列表
@@ -389,6 +424,37 @@ namespace Group {
         read_count: number
         images: string[] // 图片 URL 列表
     }
+
+    interface JoinRequestListOptions {
+        cursor?: string
+        limit?: number
+    }
+
+    interface JoinRequestList {
+        list: JoinRequest[]
+        next_cursor: string
+    }
+
+    interface JoinRequest {
+        join_request_id: string
+        member_openid: string
+        username: string
+        apply_at: string
+        apply_source: 'self_apply' | 'invited'
+        invited_by?: string
+        risk_tips?: string
+        union_openid?: string
+        bot?: boolean
+        verify_info?: {
+            method: 'verify_message' | 'admin_review_qa'
+            verify_message?: string
+            review_qa_list?: { question: string; answer: string }[]
+        }
+    }
+
+    type ApproveJoinRequestOptions =
+        | { op: 'approve'; join_request_id?: string; reject_reason?: never; add_to_member_blacklist?: never }
+        | { op: 'decline'; join_request_id?: string; reject_reason?: string; add_to_member_blacklist?: boolean }
 }
 
 namespace GroupMember {

@@ -183,8 +183,9 @@ export class WebSocketReceiver extends BaseReceiver<WebSocketHandler> {
         if (!this.session) return;
 
         try {
-            this.session.getBot().logger.debug(`[WebSocketReceiver] 收到消息: ${data}`);
             const packet = toObject<DataPacket>(data);
+            const summary = packet.t === 'GROUP_JOIN_REQUEST' ? packet.t : data;
+            this.session.getBot().logger.debug(`[WebSocketReceiver] 收到消息: ${summary}`);
 
             switch (packet.op) {
                 case OpCode.HELLO:

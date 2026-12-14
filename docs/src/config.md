@@ -150,12 +150,15 @@ const bot = new Bot({
 | `PUBLIC_GUILD_MESSAGES` | 公域频道消息事件 | 公域机器人 |
 | `GUILD_MESSAGE_REACTIONS` | 频道消息表态事件 | 所有机器人 |
 | `DIRECT_MESSAGE` | 频道私信事件 | 所有机器人 |
-| `GROUP_MEMBER` | 群成员变更事件（`GROUP_MEMBER_ADD` / `GROUP_MEMBER_REMOVE`） | 有群聊权限的机器人 |
+| `GROUP_MEMBER_EVENT`（兼容 `GROUP_MEMBER`） | 成员进退群和入群申请事件 | 有群聊权限的机器人，接收入群申请还需群管理员身份 |
 | `GROUP_AND_C2C_EVENT` | 群聊@与私聊消息事件 | 有群或私聊权限的机器人 |
 | `MESSAGE_AUDIT` | 消息审核事件 | 所有机器人 |
 | `FORUMS_EVENTS` | 论坛事件 | 私域机器人 |
 | `AUDIO_ACTIONS` | 音频操作事件 | 所有机器人 |
 | `INTERACTION` | 互动事件 | 所有机器人 |
+
+`GROUP_MEMBER_EVENT` 与旧名称 `GROUP_MEMBER` 共用订阅位 `1 << 24`，已有配置无需修改。
+订阅后可监听 `notice.group.member` 和 [入群申请事件](./api/group.md#监听入群申请)。
 
 ### Intent 配置示例
 
@@ -179,7 +182,7 @@ const publicBotIntents = [
 // 群机器人配置
 const groupBotIntents = [
     'GROUP_AND_C2C_EVENT',  // 群@消息与私聊消息
-    'GROUP_MEMBER',         // 群成员进退
+    'GROUP_MEMBER_EVENT',   // 群成员进退和入群申请
 ]
 ```
 
