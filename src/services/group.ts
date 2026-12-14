@@ -4,6 +4,21 @@
 import { AxiosInstance } from 'axios'
 import { Group } from '@/entries'
 
+function validateId(value: string, name: string): void {
+    if (typeof value !== 'string' || !value.trim()) {
+        throw new TypeError(`${name} 必须是非空字符串`)
+    }
+}
+
+function validatePagination({ cursor, limit }: Group.AnnouncementListOptions): void {
+    if (cursor !== undefined && typeof cursor !== 'string') {
+        throw new TypeError('cursor 必须是字符串')
+    }
+    if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 50)) {
+        throw new RangeError('limit 必须是 1 至 50 的整数')
+    }
+}
+
 export class GroupService {
     constructor(private request: AxiosInstance) {}
 
@@ -50,6 +65,20 @@ export class GroupService {
             `/v2/groups/${groupOpenid}/bot_state`
         )
         return result
+    }
+
+    /** 查询一页群公告与入群须知，仅白名单机器人可用 */
+    async getAnnouncements(
+        groupOpenid: string,
+        options: Group.AnnouncementListOptions = {}
+    ): Promise<Group.AnnouncementList> {
+        validateId(groupOpenid, 'groupOpenid')
+        validatePagination(options)
+        const { data } = await this.request.get<Group.AnnouncementList>(
+            `/v2/groups/${groupOpenid}/announces`,
+            { params: options }
+        )
+        return data
     }
 
     /**

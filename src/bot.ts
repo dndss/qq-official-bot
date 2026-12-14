@@ -517,6 +517,11 @@ export class Bot<T extends ReceiverMode = ReceiverMode, M extends ApplicationPla
         return this.groupService.getBotState(group_id)
     }
 
+    /** 查询一页群公告与入群须知，仅白名单机器人可用 */
+    async getGroupAnnouncements(group_id: string, options: Group.AnnouncementListOptions = {}) {
+        return this.groupService.getAnnouncements(group_id, options)
+    }
+
     /**
      * 查询群禁言状态
      * @param group_id 群 OpenID

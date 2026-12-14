@@ -24,6 +24,36 @@ export namespace Group {
         member_role: 'member' | 'owner' | 'admin'
     }
 
+    /** 群公告或入群须知 */
+    export interface Announcement {
+        type: 'announcement' | 'instruction'
+        content: string
+        /** 发布时间（RFC3339 格式） */
+        publish_time: string
+        /** 入群须知恒为 false */
+        pinned: boolean
+        publisher_openid: string
+        publisher_name: string
+        /** 已读人数，入群须知恒为 0 */
+        read_count: number
+        /** 图片 URL 列表 */
+        images: string[]
+    }
+
+    export interface AnnouncementListOptions {
+        /** 首页可省略或传空字符串，翻页时传入上一页的 next_cursor */
+        cursor?: string
+        /** 单页数量，平台默认 10，最大 50 */
+        limit?: number
+    }
+
+    export interface AnnouncementList {
+        /** 公告按时间倒序排列，入群须知仅在首页首位出现 */
+        announces: Announcement[]
+        /** 空字符串表示末页 */
+        next_cursor: string
+    }
+
     /** 批量移除群成员响应 */
     export interface BatchRemoveMembersResult {
         remove_members_result: string

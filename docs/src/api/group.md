@@ -40,6 +40,41 @@ console.log(state.member_role) // member、admin 或 owner
 返回值完整保留 QQ OpenAPI 字段：`member_openid`、`joined_at`、
 `allow_proactive_msg`、`recv_msg_setting` 和 `member_role`。
 
+### 查询群公告列表
+
+调用 `bot.getGroupAnnouncements(groupOpenid, options?)` 或
+`bot.groupService.getAnnouncements(groupOpenid, options?)` 查询一页公告，
+返回 `Promise<Group.AnnouncementList>`。
+
+`Group.AnnouncementListOptions` 支持两个可选字段。
+
+| 参数 | 类型 | 说明 |
+| --- | --- | --- |
+| `cursor` | `string` | 首页可省略或传空字符串，翻页时传上一页的 `next_cursor` |
+| `limit` | `number` | 每页 1 至 50 条，须为整数，默认 10 条 |
+
+```typescript
+const page = await bot.getGroupAnnouncements(group_openid, { limit: 10 })
+for (const item of page.announces) {
+    const label = item.type === 'instruction' ? '入群须知' : '群公告'
+    console.log(label, item.content, item.publish_time)
+}
+
+if (page.next_cursor) {
+    const next = await bot.groupService.getAnnouncements(group_openid, {
+        cursor: page.next_cursor, limit: 10
+    })
+    console.log('下一页公告数', next.announces.length)
+}
+```
+
+`announces` 中的公告（`announcement`）按发布时间倒序排列。如有入群须知（`instruction`），
+它只出现在首页首位，`pinned` 恒为 `false`，`read_count` 恒为 `0`。
+`next_cursor` 为空字符串时已到末页，SDK 不自动翻页。
+
+[官方群公告列表接口](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_announces.get.html)
+仅对白名单机器人开放，频率限制为每秒 30 次。错误码 `11253` 表示应用没有接口访问权限。
+
 ### 发送群消息
 
 向指定群聊发送消息。
