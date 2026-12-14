@@ -367,6 +367,28 @@ namespace Group {
         id: string
         name: string
     }
+
+    // 查询群公告列表
+    interface AnnouncementListOptions {
+        cursor?: string
+        limit?: number
+    }
+
+    interface AnnouncementList {
+        announces: Announcement[]
+        next_cursor: string
+    }
+
+    interface Announcement {
+        type: 'announcement' | 'instruction' // 群公告或入群须知
+        content: string
+        publish_time: string // RFC3339
+        pinned: boolean
+        publisher_openid: string
+        publisher_name: string
+        read_count: number
+        images: string[] // 图片 URL 列表
+    }
 }
 
 namespace GroupMember {
