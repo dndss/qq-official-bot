@@ -8,6 +8,7 @@ export * from './elements'
 export * from './types'
 export { GroupService } from './services/group'
 export { MaterialService } from './services/material'
+export { ImageService } from './services/image'
 export { UserService } from './services/user'
 export * from './constants'
 

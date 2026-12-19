@@ -15,6 +15,9 @@ interface ImageElement {
   url?: string
   name?: string  // 仅接收消息时有效
   description?: string  // 附件说明，仅接收消息时有效
+  width?: number
+  height?: number
+  imageInfo?: QQImageInfo
 }
 ```
 
@@ -27,6 +30,52 @@ interface ImageElement {
 | url | string | ❌ | 图片 URL 地址（接收消息时可能存在） |
 | name | string | ❌ | 图片文件名（仅接收消息时有效） |
 | description | string | ❌ | 附件占位标签携带的图片说明（仅接收消息时有效） |
+| width、height | number | ❌ | 附件提供的实际宽高，单位为像素 |
+| imageInfo | QQImageInfo | ❌ | 可识别的 QQNT 图片地址中的元数据，仅接收时提供 |
+
+## 接收图片与历史地址
+
+普通图片的 `data.imageInfo` 和合并转发节点图片附件的 `imageInfo` 使用同一结构。原始地址仍在 `url` 中。消息概要 `raw_message` 会遮盖下载链接中的 `rkey` 值，不可用来重建下载链接。请避免记录附件原文或完整 URL。
+
+```ts
+import { parseImageUrl, parseImageFileId, type QQImageInfo } from 'qq-official-bot'
+
+const info: QQImageInfo | undefined = parseImageUrl(attachment.url)
+if (info) {
+  const file = parseImageFileId(info.fileId)
+  // fileId 不携带 URL 的 spec，单独解析时 spec 默认取 0。
+}
+```
+
+两个函数都只做本地解析。无法识别时返回 `undefined`，调用方仍可按原有逻辑展示图片。地址解析目前要求 QQNT 的 HTTPS 下载地址、唯一的 appid、fileid、rkey 和 spec 参数，以及 fileid 内部一致的 1406 或 1407 业务编号。
+
+| QQImageInfo 字段 | 含义 |
+| --- | --- |
+| `fileId` | 下载地址中的文件标识 |
+| `mediaAppId` | 图片业务编号，与机器人的 appid 分开 |
+| `spec` | 图片规格参数 |
+| `sha1?`、`size?` | 20 字节摘要的十六进制表示及文件字节数，适合查找同图候选 |
+| `createdAt?` | 文件时间提示，毫秒时间戳 |
+| `fileTtl?` | 文件时间窗口提示，单位秒。凭证有效期和服务器实际清理时间无法从该字段确认 |
+
+### 同一文件的地址更新
+
+每个 Bot 实例有独立的 `bot.imageService`，也可从包根导入 `ImageService` 单独实例化。单独使用时为每个账号各建一个实例。调用方应当只记录来自可信图片附件的地址，使用带场景的原始会话标识，比如 `group:` 加群 OpenID，或 `private:` 加用户 OpenID。转发原文和聊天正文里的链接不应写入服务。
+
+```ts
+// 收到可信图片附件后记录来源。单独解析事件不会自动登记。
+const scope = 'group:' + groupOpenId
+bot.imageService.observe(attachment.url, scope, messageId)
+
+// 读取消息时尝试同文件最近一次收到的完整地址，未命中则保留原地址。
+const preferred = bot.imageService.resolveUrl(originalUrl, scope)
+const alternatives = bot.imageService.alternatives(originalUrl, scope)
+
+// 收到撤回通知时清除该消息提供的候选。
+bot.imageService.forget(scope, messageId)
+```
+
+`alternatives` 按最近登记优先返回去重后的其他地址，排除传入的原地址。匹配必须处于同一会话、业务编号、fileid 和 spec。服务不下载文件，不验证地址能否访问，不使用其他图片的凭证。候选只在内存中保留，每个文件最多记录四条来源，整个实例最多记录 2,048 个文件。可调用 `clear(scope)` 清除一个会话，或调用 `clear()` 清空整个实例。停止机器人时也会清空记录。
 
 ## 文件格式支持
 

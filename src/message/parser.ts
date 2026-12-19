@@ -1,5 +1,6 @@
 import type { ForwardMessageAttachment, ForwardMessageData, ForwardMessageNode, MessageElem, ReferenceMessageData, Sendable } from "@/elements";
 import { parseReferenceMessage } from './reference';
+import { parseImageUrl } from './image';
 import { Bot } from "@/index";
 import type { Dict } from "@/types";
 import { trimQuote } from "@/utils/string";
@@ -10,6 +11,11 @@ import { ReceiverMode } from "@/receivers/base";
 type NumberedSection = {
     index: number
     body: string
+}
+
+// brief 同时用于接收日志。完整下载地址保留在消息段，避免凭证进入摘要。
+function redactDownloadKeys(brief: string): string {
+    return brief.replace(/([?&]rkey=)[^&#\s,"'<>]+/gi, '$1[redacted]')
 }
 
 function decodeBase64Text(value: unknown): string | undefined {
@@ -85,6 +91,7 @@ function parseForwardAttachment(index: number, content: string): ForwardMessageA
     else if (rawType.includes('语音') || rawType.includes('音频')) type = 'audio'
 
     const size = fields['尺寸']?.match(/^(\d+)x(\d+)$/i)
+    const imageInfo = type === 'image' ? parseImageUrl(fields['URL']) : undefined
     return {
         index,
         type,
@@ -93,6 +100,7 @@ function parseForwardAttachment(index: number, content: string): ForwardMessageA
         ...(size ? { width: Number(size[1]), height: Number(size[2]) } : {}),
         ...(fields['大小'] ? { size_text: fields['大小'] } : {}),
         ...(fields['URL'] ? { url: fields['URL'] } : {}),
+        ...(imageInfo ? { imageInfo } : {}),
         ...(rawType === '动图' ? { animated: true } : {}),
     }
 }
@@ -254,7 +262,7 @@ export namespace Message {
         const hasImageAttachment = attachments
             .some(attachment => attachment.content_type?.startsWith('image/'))
         const appendAttachment = (attachment: Dict, description?: string) => {
-            let { content_type, ...data } = attachment
+            const { content_type, imageInfo: _ignored, ...data } = attachment
             if (typeof content_type !== 'string') return false
             const [category] = content_type.toLowerCase().split('/')
             const type: 'image' | 'video' | 'audio' | 'file' =
@@ -269,8 +277,11 @@ export namespace Message {
                 delete data.filename
             }
             if (description) data.description = description
+            const imageInfo = type === 'image' ? parseImageUrl(data.url) : undefined
+            if (imageInfo) data.imageInfo = imageInfo
             result.push({ type, data })
-            brief += `<${type},${Object.entries(data).map(([key, value]) => `${key}=${value}`).join(',')}>`
+            const fields = Object.entries(data).filter(([key]) => key !== 'imageInfo')
+            brief += `<${type},${fields.map(([key, value]) => `${key}=${value}`).join(',')}>`
             return true
         }
         // 1. 处理文字表情混排
@@ -289,7 +300,7 @@ export namespace Message {
             if (forward) {
                 result.push({ type: 'forward', data: forward })
                 brief += payload.content || ''
-                return [result, brief]
+                return [result, redactDownloadKeys(brief)]
             }
         }
         while (template.length) {
@@ -407,7 +418,7 @@ export namespace Message {
             if (!consumedAttachmentIndexes.has(index)) appendAttachment(attachments[index])
         }
         delete payload.attachments
-        return [result, brief]
+        return [result, redactDownloadKeys(brief)]
     }
 }
 

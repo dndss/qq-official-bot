@@ -49,6 +49,7 @@ import {
     BotService,
     GroupService,
     MaterialService,
+    ImageService,
     UserService
 } from "@/services";
 
@@ -72,6 +73,7 @@ export class Bot<T extends ReceiverMode = ReceiverMode, M extends ApplicationPla
     public readonly botService: BotService = new BotService(this.request);
     public readonly groupService: GroupService = new GroupService(this.request);
     public readonly materialService: MaterialService = new MaterialService(this.request);
+    public readonly imageService: ImageService = new ImageService();
     public readonly userService: UserService = new UserService(this.request);
 
     constructor(config: Bot.Config<T, M>) {
@@ -872,7 +874,11 @@ export class Bot<T extends ReceiverMode = ReceiverMode, M extends ApplicationPla
     }
 
     async stop() {
-        await this.sessionManager.stop()
+        try {
+            await this.sessionManager.stop()
+        } finally {
+            this.imageService.clear()
+        }
     }
 }
 
