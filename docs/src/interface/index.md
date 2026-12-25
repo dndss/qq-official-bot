@@ -111,6 +111,12 @@ namespace Client {
 
 ### 消息事件
 
+事件的 `message_type` 表示会话场景。网关下发的数字类型保存在
+`raw_message_type` 中，未提供时为 `undefined`。群聊和好友私聊的戳一戳
+对应 `raw_message_type === 104`，仍通过原来的消息事件分发。
+可从 `nudge?.action`、`nudge?.from` 和 `nudge?.to` 读取动作和双方信息。
+群聊中 `nudge?.to?.is_you === true` 表示目标为当前机器人。
+
 ```typescript
 // 消息事件基础接口
 interface MessageEvent {

@@ -164,6 +164,13 @@ function parseForwardMessage(content: string): ForwardMessageData | undefined {
 
 export class Message {
     message_type: Message.Type
+    /** 网关原始数字 message_type，例如 104 表示戳一戳。 */
+    readonly raw_message_type?: number
+    readonly nudge?: {
+        action?: string
+        from?: Message.NudgeUser
+        to?: Message.NudgeUser
+    }
     sub_type: Message.SubType = 'normal'
 
     get self_id() {
@@ -185,6 +192,10 @@ export class Message {
     constructor(public readonly bot: Bot<ReceiverMode, ApplicationPlatform>, attrs: Dict) {
         const { message_reference, ...otherAttrs } = attrs;
         Object.assign(this, otherAttrs);
+        // 子类会将 message_type 设置为 private / group / guild。
+        const type = attrs.message_type
+        if (typeof type === 'number' || (typeof type === 'string' && /^\d+$/.test(type)))
+            this.raw_message_type = Number(type)
         if (message_reference) {
             this.source = {
                 id: message_reference.message_id,
@@ -216,6 +227,16 @@ export class Message {
 }
 
 export namespace Message {
+    export interface NudgeUser {
+        id?: string
+        user_openid?: string
+        member_openid?: string
+        union_openid?: string
+        username?: string
+        member_nickname?: string
+        bot?: boolean
+        is_you?: boolean
+    }
     export interface Sender {
         user_id: string
         user_name: string
