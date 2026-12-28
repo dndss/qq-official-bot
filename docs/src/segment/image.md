@@ -58,16 +58,15 @@ if (info) {
 | `createdAt?` | 文件时间提示，毫秒时间戳 |
 | `fileTtl?` | 文件时间窗口提示，单位秒。凭证有效期和服务器实际清理时间无法从该字段确认 |
 
-### 同一文件的地址更新
+### 使用消息中的最新图片凭证
 
 每个 Bot 实例有独立的 `bot.imageService`，也可从包根导入 `ImageService` 单独实例化。单独使用时为每个账号各建一个实例。调用方应当只记录来自可信图片附件的地址，使用带场景的原始会话标识，比如 `group:` 加群 OpenID，或 `private:` 加用户 OpenID。转发原文和聊天正文里的链接不应写入服务。
 
 ```ts
-// 收到可信图片附件后记录来源。单独解析事件不会自动登记。
+// 收到群聊、好友私聊的普通图片或引用图片附件时，SDK 自动登记。
 const scope = 'group:' + groupOpenId
-bot.imageService.observe(attachment.url, scope, messageId)
 
-// 读取消息时尝试同文件最近一次收到的完整地址，未命中则保留原地址。
+// 默认只替换 rkey。无实时凭证时尝试同文件候选，最后使用原地址。
 const preferred = bot.imageService.resolveUrl(originalUrl, scope)
 const alternatives = bot.imageService.alternatives(originalUrl, scope)
 
@@ -75,7 +74,11 @@ const alternatives = bot.imageService.alternatives(originalUrl, scope)
 bot.imageService.forget(scope, messageId)
 ```
 
-`alternatives` 按最近登记优先返回去重后的其他地址，排除传入的原地址。匹配必须处于同一会话、业务编号、fileid 和 spec。服务不下载文件，不验证地址能否访问，不使用其他图片的凭证。候选只在内存中保留，每个文件最多记录四条来源，整个实例最多记录 2,048 个文件。可调用 `clear(scope)` 清除一个会话，或调用 `clear()` 清空整个实例。停止机器人时也会清空记录。
+`alternatives` 按最近登记优先返回去重后的其他地址，排除传入的原地址。匹配必须处于同一会话、业务编号、fileid 和 spec。
+
+每个 Bot 只维护群聊和私聊两份实时凭证，按消息时间更新。群聊之间共享，好友私聊之间共享。可用 `withLatestKey(url, 'group')` 或 `withLatestKey(url, 'private')` 直接按场景取更新后的地址。SDK 仍校验 QQNT 图片地址和业务编号，只替换 rkey，保留 appid、fileid 和 spec。未匹配时返回 undefined。传完整会话标识时，`latestImage(url, scope)` 仅在来源属于本会话时返回来源消息 ID。原始消息保持不变。独立索引历史消息时应使用 `observe(url, scope, messageId, { history: true })`，避免覆盖实时凭证。
+
+服务不下载文件，也不能保证新凭证适用于旧图或恢复已删除文件。请保留原地址用于失败重试。候选只在内存中保留，每个文件最多记录四条来源，整个实例最多记录 2,048 个文件。可调用 `clear(scope)` 清除一个会话，或调用 `clear()` 清空整个实例。停止机器人时也会清空记录。
 
 ## 文件格式支持
 

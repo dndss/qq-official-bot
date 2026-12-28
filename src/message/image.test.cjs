@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
-const { Bot, ImageService, parseImageUrl, parseImageFileId } = require('../../lib')
+const { Bot, ImageService, parseImageUrl, parseImageFileId, parseReferenceMessage } = require('../../lib')
 const { Message } = require('../../lib/message/parser')
 
 // Synthetic QQNT metadata. Both file IDs below describe the same bytes.
@@ -96,7 +96,86 @@ test('nested forwards retain raw URLs and their metadata, without observing text
     assert.equal(service.resolveUrl(original, 'group:g'), original)
 })
 
-test('a Bot only reuses complete URLs in the same conversation, file ID and spec', async () => {
+test('image-only quotes preserve structured, parallel and nested attachments without duplicating text', () => {
+    const image = { content_type: 'image/jpeg', url: original, width: 640, height: 360, filename: 'lake.jpg' }
+    const parse = (element, parallel = {}) => parseReferenceMessage({
+        message_type: 103, msg_elements: [element], parallel_message: { msg_nodes: [parallel] },
+    })
+    for (const snapshot of [
+        parse({ attachments: [image] }),
+        parse({ content: '', msg_idx: 'ref', attachments: [image] }),
+        parse({ content: '', msg_idx: 'ref' }, { attachments: [image] }),
+    ]) {
+        assert.equal(snapshot.nodes[0].content, '')
+        assert.equal(snapshot.nodes[0].attachments[0].url, original)
+        assert.deepEqual(snapshot.nodes[0].attachments[0].imageInfo, info)
+    }
+    const content = [
+        '=== 消息 1 ===', '[消息内容]  111', '[消息类型] 引用消息', '[关联消息]', '--- 第1条 ---',
+        '    [消息类型] 引用消息', '    [附件1] 类型:图片 文件名:lake.jpg 尺寸:640x360 大小:44.2KB URL:' + original,
+    ].join('\r\n')
+    const snapshot = parse({ content }, { content: '111' })
+    assert.equal(snapshot.raw, undefined)
+    assert.equal(snapshot.nodes.length, 1)
+    assert.equal(snapshot.nodes[0].content.trim(), '111')
+    const child = snapshot.nodes[0].children[0]
+    assert.equal(child.content, '')
+    assert.deepEqual(child.attachments[0], { index: 1, type: 'image', raw_type: '图片', file_name: 'lake.jpg',
+        width: 640, height: 360, size_text: '44.2KB', url: original, imageInfo: info })
+})
+
+test('live attachments rotate only the matching rkey without modifying original data', () => {
+    const bot = new Bot({ appid: 'test', mode: 'websocket', intents: [] })
+    bot.logger = { info() {}, debug() {}, warn() {} }
+    const service = bot.imageService
+    const group = 'group:g'
+    const other = encode([8, 2, 0x20, ...varint(1407)])
+    const privateFile = encode([8, 3, 0x20, ...varint(1406)])
+    const target = url('stale', other) + '&other=a%20b&other=2'
+    const attachment = url => ({ content_type: 'image/jpeg', url })
+    const receive = (id, seconds, fields, event = 'message.group') => bot.processPayload(id, event, {
+        id, group_id: 'g', author: { id: 'g' }, content: '',
+        timestamp: new Date(1700000000000 + seconds * 1000).toISOString(), ...fields
+    })
+    const live = receive('first', 1, { attachments: [attachment(original.slice(8))] })
+    assert.equal(service.resolveUrl(target, group), target.replace('stale', 'original'))
+    receive('quote', 3, { message_type: 103, msg_elements: [{ attachments: [attachment(newer)] }] })
+    receive('late', 2, { attachments: [attachment(url('late'))] })
+    receive('wrong', 4, { message_scene: { ext: ['ref_msg_idx=right'] },
+        msg_elements: [{ msg_idx: 'wrong', attachments: [attachment(url('wrong'))] }] })
+    assert.deepEqual(service.latestImage(target, group), { url: target.replace('stale', 'newer'), sourceId: 'quote' })
+    receive('text', 4, { content: '<image,url=' + url('inline') + '>', attachments: [{ content_type: 'video/mp4', url: original }] })
+    service.observe(url('archive'), group, 'replay', { history: true })
+    assert.equal(live.message[0].data.url, original)
+    assert.equal(service.resolveUrl(target, group), target.replace('stale', 'newer'))
+    const encoded = target.replace('rkey=', '?rkey=ignored&%72key=')
+    assert.equal(service.resolveUrl(encoded, group), encoded.replace('stale', 'newer'))
+    assert.deepEqual(service.latestImage(target, 'group:other'), { url: target.replace('stale', 'newer') })
+    assert.equal(service.resolveUrl(target, 'group'), target.replace('stale', 'newer'))
+    assert.equal(service.withLatestKey(target, 'guild:g'), undefined)
+    assert.equal(service.withLatestKey(target, 'group:'), undefined)
+    assert.equal(service.resolveUrl(target, 'private:g'), target)
+    assert.equal(service.withLatestKey(url('old', privateFile, 1406), 'group:b'), url('newer', privateFile, 1406))
+    assert.equal(service.withLatestKey(url('old', other, 1407, 198), group), url('newer', other, 1407, 198))
+    assert.equal(service.withLatestKey(target + '&rkey=fake', group), undefined)
+    receive('private', 5, { attachments: [attachment(url('private'))] }, 'message.private.friend')
+    assert.equal(service.resolveUrl(target, 'private:g'), target.replace('stale', 'private'))
+    assert.equal(service.resolveUrl(target, 'private:friend2'), target.replace('stale', 'private'))
+    assert.equal(service.resolveUrl(target, 'group:b'), target.replace('stale', 'newer'))
+    receive('quote', 6, { group_id: 'b', attachments: [attachment(url('rotated'))] })
+    receive('delayed', 4, { attachments: [attachment(url('expired'))] })
+    service.forget(group, 'quote')
+    service.clear(group)
+    assert.equal(service.resolveUrl(target, group), target.replace('stale', 'rotated'))
+    assert.deepEqual(service.alternatives(original, group), [])
+    service.forget('group:b', 'quote')
+    assert.equal(service.resolveUrl(target, group), target)
+    assert.equal(service.resolveUrl(target, 'private'), target.replace('stale', 'private'))
+    service.clear('private:g')
+    assert.equal(service.resolveUrl(target, 'private:g'), target)
+})
+
+test('a Bot keeps complete alternatives scoped to conversation, file ID and spec', async () => {
     const bot = new Bot({ appid: 'first', mode: 'websocket', intents: [] })
     const another = new Bot({ appid: 'second', mode: 'websocket', intents: [] })
     const service = bot.imageService
@@ -113,6 +192,7 @@ test('a Bot only reuses complete URLs in the same conversation, file ID and spec
     assert.doesNotMatch(JSON.stringify(service), /newer/)
     bot.sessionManager.stop = async () => {}
     await bot.stop()
+    assert.equal(service.withLatestKey(original, group), undefined)
     assert.deepEqual(service.alternatives(original, group), [])
 })
 

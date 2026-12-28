@@ -36,6 +36,8 @@ export interface ForwardMessageNode {
     sender_name: string
     content: string
     attachments?: ForwardMessageAttachment[]
+    /** 合并转发内的直接引用，独立于嵌套的转发记录。 */
+    quotes?: ReferenceMessageNode[]
     message_type?: 'forward'
     children?: ForwardMessageNode[]
 }
@@ -50,6 +52,7 @@ export interface ForwardMessageData {
 export interface ReferenceMessageNode {
     content: string
     msg_idx?: string
+    attachments?: ForwardMessageAttachment[]
     children?: ReferenceMessageNode[]
 }
 

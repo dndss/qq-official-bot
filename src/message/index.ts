@@ -4,7 +4,8 @@
 export { MessageBuilder } from './builder';
 export { FileProcessor } from './file-processor';
 export { ChunkedUploader, UploadDailyLimitExceededError } from './chunked-upload';
-export { parseReferenceMessage } from './reference';
+export { parseReferenceMessage, parseForwardReference } from './reference';
+export { parseForwardMessage } from './forward';
 export { parseImageFileId, parseImageUrl } from './image';
 export type { QQImageInfo } from './image';
 

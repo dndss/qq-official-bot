@@ -39,6 +39,28 @@ jobs:
         with:
           path: sdk
 
+      - name: Set up pnpm for the Web compatibility check
+        if: matrix.repository == 'dndss/qqbot-web'
+        uses: pnpm/action-setup@v4
+        with:
+          package_json_file: sdk/package.json
+
+      # Check the exact lib/ being synchronized before rsync --delete replaces the Web copy.
+      - name: Verify SDK exports required by QQBot Web
+        if: matrix.repository == 'dndss/qqbot-web'
+        working-directory: sdk
+        run: |
+          pnpm install --prod --frozen-lockfile --ignore-scripts
+          node --input-type=module <<'NODE'
+          import sdk from './lib/index.js'
+          const required = [
+            'Bot', 'ImageService', 'parseImageUrl', 'parseReferenceMessage',
+            'parseForwardMessage', 'parseForwardReference',
+          ]
+          const missing = required.filter(name => typeof sdk[name] !== 'function')
+          if (missing.length) throw new Error('SDK missing Web exports: ' + missing.join(', '))
+          NODE
+
       - name: Checkout downstream repository
         uses: actions/checkout@v4
         with:

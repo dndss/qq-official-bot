@@ -11,17 +11,27 @@ layout: doc
 
 不要把 `event.id` 同时用于这两个字段。
 
+## 合并转发中的引用
+
+`message_type=102` 的转发节点将回复正文放在 `content`，将直接引用放在
+`quotes?: ReferenceMessageNode[]`。引用里的图片和更早的引用分别位于
+`attachments` 和 `children`。转发节点本身的 `children` 仍表示嵌套转发。
+可用 `parseForwardMessage(content)` 解析完整转发，用 `parseForwardReference(content)`
+拆分旧节点中残留的引用区。无法确认引用格式时后者返回 `undefined`，请保留原文。
+
 ## 接收嵌套引用
 
 对于 `message_type=103`，SDK 将 `msg_elements` 的结构化内容及嵌套引用文本
 解析为 `event.quoted_message`。缺少可解析快照时，使用
 `parallel_message.msg_nodes` 中的直接引用内容，并保留无法解析的文本。
+直接引用的图片、嵌套引用中的 `[附件N]` 与合并转发共用附件结构。纯图片节点允许正文为空。
 当前消息正文仍来自顶层 `content`，不会与引用链拼接。
 
 ```typescript
 interface ReferenceMessageNode {
   content: string
   msg_idx?: string
+  attachments?: ForwardMessageAttachment[]
   children?: ReferenceMessageNode[]
 }
 
