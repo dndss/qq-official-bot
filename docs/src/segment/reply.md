@@ -13,11 +13,17 @@ layout: doc
 
 ## 合并转发中的引用
 
+合并转发解析成功时，网关的外层附件保留在 `event.attachments`。SDK 已把它们
+按顺序放在 `forward` 段之后，转换消息时只需遍历 `event.message` 一次。
+转发节点内部的附件仍位于节点的 `attachments`。
+
 `message_type=102` 的转发节点将回复正文放在 `content`，将直接引用放在
 `quotes?: ReferenceMessageNode[]`。引用里的图片和更早的引用分别位于
 `attachments` 和 `children`。转发节点本身的 `children` 仍表示嵌套转发。
 可用 `parseForwardMessage(content)` 解析完整转发，用 `parseForwardReference(content)`
 拆分旧节点中残留的引用区。无法确认引用格式时后者返回 `undefined`，请保留原文。
+对于旧版预览中的单行附件，可用 `parseForwardAttachment(index, content)` 解析
+`[附件N]` 后的描述。缺少类型时返回 `undefined`。
 
 ## 接收嵌套引用
 

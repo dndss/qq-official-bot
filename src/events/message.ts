@@ -8,7 +8,9 @@ import {
     PrivateStreamSendOptions,
     Sendable
 } from "@/index";
-import {Message} from "@/message/parser"
+import { Message, parseIncomingMessage } from '@/message/parser'
+import { mediaUrl, mimeType } from '@/message/gateway'
+import type { Dict } from '@/types'
 import {EventParser} from "@/events";
 
 export interface MessageEvent {
@@ -154,44 +156,50 @@ export class GuildMessageEvent extends Message implements MessageEvent {
     }
 }
 
-export namespace MessageEvent {
-    export const parse: EventParser = function (this: Bot, event, payload) {
-        this.removeAt(payload)
-        const group = event === 'message.group'
-        const openId = group ? payload.group_openid || payload.group_id
-            : event === 'message.private.friend' ? payload.author?.id || payload.author?.user_openid : undefined
-        if (this.imageService && typeof openId === 'string' && openId.trim()) {
-            const scope = (group ? 'group:' : 'private:') + openId
-            const timestamp = new Date(payload.timestamp).getTime()
-            // 只信任平台结构化附件，在解析器移除 attachments 之前登记。正文和转发文本不提供凭证。
-            const observe = (attachments: unknown) => {
-                if (!Array.isArray(attachments)) return
-                for (const item of attachments) {
-                    if (!/^image\//i.test(item?.content_type) || typeof item.url !== 'string') continue
-                    const url = item.url.startsWith('http') ? item.url : 'https://' + item.url
-                    this.imageService.observe(url, scope, payload.id, { timestamp })
-                }
+function observeImages(bot: Bot, event: string, payload: Dict) {
+    const group = event === 'message.group'
+    const openId = group ? payload.group_openid || payload.group_id
+        : event === 'message.private.friend' ? payload.author?.id || payload.author?.user_openid : undefined
+    if (bot.imageService && typeof openId === 'string' && openId.trim()) {
+        const scope = (group ? 'group:' : 'private:') + openId
+        const timestamp = new Date(payload.timestamp).getTime()
+        // 只信任平台结构化附件，正文和转发文本不提供凭证。
+        const observe = (attachments: unknown) => {
+            if (!Array.isArray(attachments)) return
+            for (const item of attachments) {
+                if (!mimeType(item?.content_type).startsWith('image/') || typeof item.url !== 'string') continue
+                const url = mediaUrl(item.url)
+                bot.imageService.observe(url, scope, payload.id, { timestamp })
             }
-            if (Array.isArray(payload.msg_elements)) {
-                const ext = (payload.message_scene || payload.messagescene)?.ext
-                const ref = Array.isArray(ext) && ext.find(item => typeof item === 'string' && /^(ref_msg_idx|refmsgidx)=/.test(item))
-                const index = ref && ref.slice(ref.indexOf('=') + 1)
-                const elements = payload.msg_elements
-                const quoted = elements.find(item => index && item?.msg_idx === index)
-                    || (elements.length === 1 && (!index || !elements[0]?.msg_idx) ? elements[0] : undefined)
-                observe(quoted?.attachments)
-            }
-            observe(payload.attachments)
         }
-        const [message, brief] = Message.parse.call(this, payload)
-        payload.message = message as Sendable
+        if (Array.isArray(payload.msg_elements)) {
+            const ext = (payload.message_scene || payload.messagescene)?.ext
+            const ref = Array.isArray(ext) && ext.find(item => typeof item === 'string' && /^(ref_msg_idx|refmsgidx)=/.test(item))
+            const index = ref && ref.slice(ref.indexOf('=') + 1)
+            const elements = payload.msg_elements
+            const quoted = elements.find(item => index && item?.msg_idx === index)
+                || (elements.length === 1 && (!index || !elements[0]?.msg_idx) ? elements[0] : undefined)
+            observe(quoted?.attachments)
+        }
+        observe(payload.attachments)
+    }
+}
+
+export namespace MessageEvent {
+    export const parse: EventParser = function (this: Bot, event, input) {
+        const payload = { ...input }
+        this.removeAt(payload)
+        const parsed = parseIncomingMessage(payload)
+        observeImages(this, event, payload)
         const member = payload.member
         const permissions = member?.roles || []
         const memberNickname = payload.author?.member_nickname
-        Object.assign(payload, {
+        // 合并转发的外层附件还需兼容旧版 event.attachments。消息段已包含它们。
+        if (!parsed.message.some(segment => segment.type === 'forward') || !Array.isArray(payload.attachments))
+            delete payload.attachments
+        Object.assign(payload, parsed, {
             user_id: payload.author?.id,
             message_id: payload.id,
-            raw_message: brief,
             sender: {
                 user_id: payload.author?.id,
                 user_name: payload.author?.username,

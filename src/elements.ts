@@ -22,6 +22,8 @@ export interface ForwardMessageAttachment {
     file_name?: string
     width?: number
     height?: number
+    /** 直接引用的结构化附件大小（字节）。 */
+    size?: number
     size_text?: string
     url?: string
     /** 转发图片地址中的元数据，仅供展示或查找同图。 */
@@ -105,6 +107,8 @@ export interface MessageElemMap {
         height?: number
         /** 从收到的 QQNT 图片附件地址解析，仅接收有效。 */
         imageInfo?: QQImageInfo
+        /** 由正文标签生成的图片，仅接收有效。 */
+        imageSource?: 'inline'
         /** 仅接收有效 */
         name?: string
         /** 附件说明，接收消息时有效 */

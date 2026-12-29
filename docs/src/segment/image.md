@@ -37,6 +37,9 @@ interface ImageElement {
 
 普通图片的 `data.imageInfo` 和合并转发节点图片附件的 `imageInfo` 使用同一结构。原始地址仍在 `url` 中。消息概要 `raw_message` 会遮盖下载链接中的 `rkey` 值，不可用来重建下载链接。请避免记录附件原文或完整 URL。
 
+由正文中的 `<image,...>` 标签生成的图片带有 `data.imageSource === 'inline'`。
+SDK 忽略标签自报的来源和图片元数据，内联地址不能用于更新其他消息的下载凭证。
+
 ```ts
 import { parseImageUrl, parseImageFileId, type QQImageInfo } from 'qq-official-bot'
 

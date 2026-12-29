@@ -62,15 +62,15 @@ export class Client<T extends ReceiverMode, M extends ApplicationPlatform = Appl
             .trimStart();
     }
 
-    private completeGroupAtMention(event: string, payload: Dict): void {
-        if (event !== 'GROUP_AT_MESSAGE_CREATE' || !this.self_id) return;
+    private completeGroupAtMention(event: string, payload: Dict): Dict {
+        if (event !== 'GROUP_AT_MESSAGE_CREATE' || !this.self_id) return payload;
 
         const mentions = Array.isArray(payload.mentions) ? payload.mentions : [];
         const hasSelfMention = mentions.some(isSelfBotMention);
-        if (hasSelfMention) return;
+        if (hasSelfMention) return payload;
 
         const selfId = String(this.self_id);
-        payload.mentions = [{
+        const completed = [{
             bot: true,
             id: selfId,
             member_openid: selfId,
@@ -81,9 +81,11 @@ export class Client<T extends ReceiverMode, M extends ApplicationPlatform = Appl
 
         const content = typeof payload.content === 'string' ? payload.content : '';
         const escapedId = selfId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        if (!new RegExp(`<@!?${escapedId}>`).test(content)) {
-            payload.content = `<@${selfId}>${content}`;
-        }
+        return {
+            ...payload,
+            mentions: completed,
+            content: new RegExp(`<@!?${escapedId}>`).test(content) ? content : `<@${selfId}>${content}`
+        };
     }
 
     processPayload(event_id: string, event: string, payload: Dict): Dict | null {
@@ -117,8 +119,8 @@ export class Client<T extends ReceiverMode, M extends ApplicationPlatform = Appl
 
         let result: Dict | null;
         try {
-            this.completeGroupAtMention(event, payload);
-            result = this.processPayload(event_id, transformEvent, payload);
+            const data = this.completeGroupAtMention(event, payload);
+            result = this.processPayload(event_id, transformEvent, data);
         } catch (error) {
             this.logger.error('Failed to parse event:', { event, event_id }, error);
             return;

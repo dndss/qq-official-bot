@@ -117,6 +117,30 @@ namespace Client {
 可从 `nudge?.action`、`nudge?.from` 和 `nudge?.to` 读取动作和双方信息。
 群聊中 `nudge?.to?.is_you === true` 表示目标为当前机器人。
 
+#### 接收消息的解析顺序
+
+SDK 按网关事件名分发群聊、好友私聊、频道和频道私信。数字和纯数字字符串
+形式的网关类型会统一为数字，可用包入口导出的 `RawMessageType` 判断。
+
+| 网关类型 | 枚举成员 | 解析结果 |
+| --- | --- | --- |
+| 102 | `RawMessageType.Forward` | 聊天记录解析成功后生成一个 `forward` 段，失败时按普通正文解析 |
+| 103 | `RawMessageType.Reference` | 引用快照放入 `quoted_message`，当前正文仍在 `message` 中 |
+| 104 | `RawMessageType.Nudge` | 动作和双方信息保留在 `nudge` 中，正文可以为空 |
+
+其他数字会保留在 `raw_message_type` 中，按普通消息处理。仅当
+`message_reference.message_id` 为非空字符串时，SDK 才根据该字段在消息开头添加
+`reply` 段并设置 `source`。引用快照本身不会产生回复 ID。
+
+解析普通正文时，SDK 用 `mentions` 补全 @ 信息，按原始下标和 MIME 类型匹配
+`attachmentType` 占位符。MIME 匹配忽略大小写和参数。每个附件最多插入一次，
+没有匹配占位符的附件按原顺序追加到末尾。无效条目会跳过，缺少 MIME 类型但有
+地址或文件名的附件按 `file` 处理。
+
+未知标签、无法匹配的附件占位符和引号内的标签保留为文本。例如 `<emoji:1>`
+会生成表情段，`<foo:1>` 会保持原文。`raw_message` 按最终消息段顺序生成，
+并遮盖下载链接中的 `rkey`。读取媒体地址请用消息段中的 `data.url`。
+
 ```typescript
 // 消息事件基础接口
 interface MessageEvent {
@@ -556,6 +580,7 @@ interface ForwardMessageAttachment {
     file_name?: string
     width?: number
     height?: number
+    size?: number // 直接引用的结构化附件大小（字节）
     size_text?: string
     url?: string
     animated?: boolean
